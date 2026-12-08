@@ -1,8 +1,14 @@
-# AstrBot 消息防抖动插件 v2.9.3
+# AstrBot 消息防抖动插件 v2.9.4
 
 ## 简介
 
 消息防抖动插件可以将用户短时间内发送的多条私聊消息合并成一条发送给大语言模型（LLM），避免频繁触发AI回复，提升用户体验。
+
+**v2.9.4 更新**：
+
+* 将链接解析 Cookie 和图片本地缓存迁移至 AstrBot 专属插件数据目录。
+* 恢复短链跳转请求的默认 TLS 证书校验。
+* 将许可证说明更正为 GNU Affero General Public License v3.0（AGPL-3.0），与 `LICENSE` 一致。
 
 **v2.9.3 更新**：
 
@@ -144,7 +150,7 @@
 | 配置项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `enable_image_localization` | bool | `false` | 启用图片本地化。开启后会先将 HTTP/HTTPS 图片下载到插件本地缓存，再优先使用 `Image.fromFileSystem` 重构图片组件；下载失败会回退原始 URL。 |
-| `image_localization_dir` | string | `data/localized_images` | 图片本地缓存目录。相对路径会基于插件目录解析。 |
+| `image_localization_dir` | string | `localized_images` | 图片本地缓存目录，必须位于 AstrBot 专属插件数据目录内。相对路径基于该数据目录解析。 |
 | `image_localization_timeout` | float | `10.0` | 图片本地化下载超时时间，超时后对应图片回退原始 URL。 |
 | `image_localization_max_bytes` | int | `20971520` | 单张图片允许下载的最大字节数，默认 20 MiB。 |
 | `image_localization_cleanup_max_age_hours` | float | `24.0` | 插件启动和每次图片本地化前，清理超过该小时数的缓存文件。设为 `0` 或负数可关闭清理。 |
@@ -434,6 +440,7 @@
 - 图片能否被真正理解取决于当前 AstrBot 使用的 LLM 是否支持视觉能力。非 VLM 模型可能会在核心层移除图片后仅保留文本重试。
 - 如果遇到部分 VLM/provider 无法正确处理远程图片 URL，可开启 `image_handling.enable_image_localization`，让插件先把图片落地到本地缓存，再通过 `Image.fromFileSystem` 交回 AstrBot。
 - 本地化图片会保存在 `image_handling.image_localization_dir` 中，并按 `image_localization_cleanup_max_age_hours` 自动清理过期缓存。
+- 插件数据根目录为 `data/plugin_data/astrbot_plugin_continuous_message/`，链接解析 Cookie 保存到其中的 `cookies/`。升级后会迁移旧默认目录中的 Cookie 和图片缓存。配置的图片缓存目录如果位于插件数据目录之外，会回退到 `localized_images/`。
 - 对于 `weixin_oc` 等只提供本地临时文件的适配器，插件会在消息进入防抖队列前将图片固化为 `base64://`，避免后续事件清理导致图片丢失；可通过 `preserve_image_max_bytes` 和 `preserve_images_total_max_bytes` 控制内存占用。
 - 动态 GIF 在不同 VLM/provider 中兼容性不稳定；默认会在本地化后抽取第一帧转为 JPG，可通过 `image_localization_convert_gif_to_jpg` 关闭。
 - 链接解析会增加网络请求和等待时间。解析慢、失败率高或某个平台不需要解析时，可以调低 `link_parser_max_links`、缩短 `link_parser_timeout`，或把平台加入禁用列表。
@@ -448,7 +455,7 @@
 
 ## 许可证
 
-MIT License
+GNU Affero General Public License v3.0 (AGPL-3.0)
 
 ## 贡献
 

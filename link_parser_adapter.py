@@ -15,7 +15,7 @@ class LinkParserAdapter:
         "xiaoheihe": "小黑盒",
     }
 
-    def __init__(self, plugin_config: dict[str, Any]):
+    def __init__(self, plugin_config: dict[str, Any], data_dir: Path):
         self.plugin_config = plugin_config
         self.enabled = bool(plugin_config.get("enable_link_parsing", True))
         self.disabled_reason = ""
@@ -35,7 +35,7 @@ class LinkParserAdapter:
             plugin_config.get("link_parser_failure_prompt", "[链接解析失败]")
         ).strip()
         self.service = None
-        self._init_service()
+        self._init_service(data_dir)
 
     @staticmethod
     def _normalize_platform_set(value: Any) -> set[str]:
@@ -55,10 +55,39 @@ class LinkParserAdapter:
             return f"{clean_prompt}\n{clean_body}"
         return clean_prompt or clean_body
 
-    def _init_service(self) -> None:
-        if not self.enabled:
-            return
+    def _init_service(self, data_dir: Path) -> None:
         try:
+            cookie_dir = (data_dir / "cookies").resolve()
+            if cookie_dir == data_dir or not cookie_dir.is_relative_to(data_dir):
+                raise ValueError("Cookie directory must be inside plugin data.")
+            legacy_cookie_dir = Path(__file__).resolve().parent / "data" / "cookies"
+            if legacy_cookie_dir.is_dir() and not legacy_cookie_dir.is_symlink():
+                try:
+                    cookie_dir.mkdir(parents=True, exist_ok=True)
+                    for legacy_cookie in legacy_cookie_dir.glob("*_cookies.txt"):
+                        if legacy_cookie.is_symlink() or not legacy_cookie.is_file():
+                            continue
+                        cookie = cookie_dir / legacy_cookie.name
+                        if (
+                            not cookie.exists()
+                            or legacy_cookie.stat().st_mtime > cookie.stat().st_mtime
+                        ):
+                            legacy_cookie.replace(cookie)
+                        else:
+                            legacy_cookie.unlink()
+                    legacy_cookie_dir.rmdir()
+                    try:
+                        legacy_cookie_dir.parent.rmdir()
+                    except OSError:
+                        pass
+                except OSError as exc:
+                    logger.warning(
+                        f"[link_parser] failed to migrate legacy cookies: {exc}"
+                    )
+
+            if not self.enabled:
+                return
+
             if self.disabled_platforms:
                 disabled_text = ", ".join(
                     self._LINK_PLATFORM_LABELS.get(name, name) for name in sorted(self.disabled_platforms)
@@ -69,7 +98,7 @@ class LinkParserAdapter:
                 {
                     "timeout": float(self.plugin_config.get("link_parser_timeout", 12.0)),
                     "proxy": (self.plugin_config.get("link_parser_proxy", "") or "").strip() or None,
-                    "cookie_dir": str(Path(__file__).resolve().parent / "data" / "cookies"),
+                    "cookie_dir": str(cookie_dir),
                     "sites": {
                         "bilibili": {"enable": "bilibili" not in self.disabled_platforms},
                         "ncm": {"enable": "ncm" not in self.disabled_platforms},

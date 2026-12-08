@@ -5,6 +5,7 @@ __pycache__/
 
 # Runtime image cache
 data/localized_images/
+data/cookies/
 
 # C extensions
 *.so

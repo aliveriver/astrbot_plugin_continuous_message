@@ -216,8 +216,8 @@
       "image_localization_dir": {
         "description": "图片本地缓存目录",
         "type": "string",
-        "default": "data/localized_images",
-        "hint": "保存本地化图片的目录。相对路径会基于插件目录解析。"
+        "default": "localized_images",
+        "hint": "保存本地化图片的目录。路径必须位于插件数据目录内；相对路径基于插件数据目录解析。"
       },
       "image_localization_timeout": {
         "description": "图片下载超时时间（秒）",

@@ -1,18 +1,22 @@
 import hashlib
 import mimetypes
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlparse
 
 import aiohttp
+
 from astrbot.api import logger
+
+_CACHE_FILENAME = re.compile(r"[0-9a-f]{64}\.[^.]+")
 
 
 class ImageLocalizer:
     def __init__(
         self,
         *,
-        plugin_dir: Path,
+        data_dir: Path,
         enabled: bool,
         directory: str,
         timeout: float,
@@ -21,18 +25,27 @@ class ImageLocalizer:
         convert_gif_to_jpg: bool,
     ):
         self.enabled = enabled
-        self.directory = self._resolve_path(plugin_dir, directory)
+        self.directory = self._resolve_path(data_dir, directory)
         self.timeout = max(float(timeout), 1.0)
         self.max_bytes = int(max_bytes)
         self.cleanup_max_age_hours = float(cleanup_max_age_hours)
         self.convert_gif_to_jpg = convert_gif_to_jpg
 
     @staticmethod
-    def from_config(config: dict, plugin_dir: Path) -> "ImageLocalizer":
-        return ImageLocalizer(
-            plugin_dir=plugin_dir,
+    def from_config(config: dict, data_dir: Path) -> "ImageLocalizer":
+        """Build a localizer and move image cache from the legacy plugin path.
+
+        Args:
+            config: Plugin configuration values.
+            data_dir: AstrBot-managed data directory for this plugin.
+
+        Returns:
+            An image localizer using a directory under plugin data.
+        """
+        localizer = ImageLocalizer(
+            data_dir=data_dir,
             enabled=bool(config.get("enable_image_localization", False)),
-            directory=config.get("image_localization_dir", "data/localized_images"),
+            directory=config.get("image_localization_dir", "localized_images"),
             timeout=float(config.get("image_localization_timeout", 10.0)),
             max_bytes=int(config.get("image_localization_max_bytes", 20 * 1024 * 1024)),
             cleanup_max_age_hours=float(
@@ -42,13 +55,55 @@ class ImageLocalizer:
                 config.get("image_localization_convert_gif_to_jpg", True)
             ),
         )
+        legacy_directory = Path(__file__).resolve().parent / "data" / "localized_images"
+        if legacy_directory.is_dir() and not legacy_directory.is_symlink():
+            try:
+                localizer.directory.mkdir(parents=True, exist_ok=True)
+                for legacy_file in legacy_directory.iterdir():
+                    if (
+                        not _CACHE_FILENAME.fullmatch(legacy_file.name)
+                        or legacy_file.is_symlink()
+                        or not legacy_file.is_file()
+                    ):
+                        continue
+                    cached_file = localizer.directory / legacy_file.name
+                    if cached_file.exists():
+                        legacy_file.unlink()
+                    else:
+                        legacy_file.replace(cached_file)
+                legacy_directory.rmdir()
+            except OSError as exc:
+                logger.warning(f"Failed to migrate legacy image cache: {exc}")
+        return localizer
 
     @staticmethod
-    def _resolve_path(plugin_dir: Path, path_value: str) -> Path:
-        path = Path(str(path_value or "data/localized_images")).expanduser()
-        if not path.is_absolute():
-            path = plugin_dir / path
-        return path
+    def _resolve_path(data_dir: Path, path_value: str) -> Path:
+        """Resolve a cache path while keeping it inside plugin data.
+
+        Args:
+            data_dir: AstrBot-managed data directory for this plugin.
+            path_value: Configured absolute or plugin-data-relative directory.
+
+        Returns:
+            A resolved cache directory inside plugin data.
+
+        Raises:
+            ValueError: If the default cache directory escapes plugin data.
+        """
+        data_dir = data_dir.expanduser().resolve()
+        path = Path(str(path_value or "localized_images")).expanduser()
+        if path == Path("data/localized_images"):
+            path = Path("localized_images")
+        resolved_path = (data_dir / path).resolve()
+        if resolved_path != data_dir and resolved_path.is_relative_to(data_dir):
+            return resolved_path
+        logger.warning(
+            "Image localization directory must be inside plugin data; using the default directory."
+        )
+        resolved_path = (data_dir / "localized_images").resolve()
+        if resolved_path == data_dir or not resolved_path.is_relative_to(data_dir):
+            raise ValueError("Default image cache directory must be inside plugin data.")
+        return resolved_path
 
     @staticmethod
     def _is_http_url(value: str) -> bool:
@@ -77,7 +132,11 @@ class ImageLocalizer:
         removed_count = 0
         for path in self.directory.iterdir():
             try:
-                if path.is_file() and path.stat().st_mtime < cutoff:
+                if (
+                    _CACHE_FILENAME.fullmatch(path.name)
+                    and path.is_file()
+                    and path.stat().st_mtime < cutoff
+                ):
                     path.unlink()
                     removed_count += 1
             except Exception as exc:

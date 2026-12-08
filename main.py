@@ -1,8 +1,7 @@
 import asyncio
-from pathlib import Path
 from typing import Dict
 
-from astrbot.api.star import Context, Star
+from astrbot.api.star import Context, Star, StarTools
 from astrbot.api.event import filter, AstrMessageEvent
 from astrbot.api import AstrBotConfig, logger
 
@@ -18,7 +17,7 @@ if IS_AIOCQHTTP:
 
 class ContinuousMessagePlugin(Star):
     """
-    消息防抖动插件 v2.9.3
+    消息防抖动插件 v2.9.4
     消息防抖动插件（仅私聊模式）
     
     功能：
@@ -65,10 +64,8 @@ class ContinuousMessagePlugin(Star):
         self.adaptive_max_total_wait = float(self.config.get('adaptive_max_total_wait', 12.0))
         self.adaptive_short_message_threshold = int(self.config.get('adaptive_short_message_threshold', 10))
         self.access_control = IDAccessControl(self.config)
-        self.image_localizer = ImageLocalizer.from_config(
-            self.config,
-            Path(__file__).resolve().parent,
-        )
+        data_dir = StarTools.get_data_dir("astrbot_plugin_continuous_message")
+        self.image_localizer = ImageLocalizer.from_config(self.config, data_dir)
 
         # 引用消息配置（sender 属性已标明发送者，LLM 可自行推断角色，无需额外提示）
         reply_format = '<quoted_message sender="{sender_name}">{full_text}</quoted_message>'
@@ -106,11 +103,11 @@ class ContinuousMessagePlugin(Star):
             plugin_config=self.config,
         )
         self.forward_handler = ForwardHandler(reply_format=reply_format)
-        self.link_parser = LinkParserAdapter(self.config)
+        self.link_parser = LinkParserAdapter(self.config, data_dir)
         self.image_localizer.cleanup()
 
         logger.info(
-            f"[消息防抖动] v2.9.3 加载 | 事件驱动模式 | 防抖: {self.debounce_time}s "
+            f"[消息防抖动] v2.9.4 加载 | 事件驱动模式 | 防抖: {self.debounce_time}s "
             f"| 合并消息: {self.enable_forward_analysis} | 输入感知: {self.enable_typing_detection} "
             f"| 自适应防抖: {self.enable_adaptive_debounce}({self.adaptive_min_wait}-{self.adaptive_max_wait}s, 总上限{self.adaptive_max_total_wait}s) "
             f"| 撤回过滤: {self.enable_recall_filter} "

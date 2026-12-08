@@ -119,7 +119,6 @@ class BaseLiteParser:
                     headers=request_headers,
                     allow_redirects=False,
                     proxy=self.proxy,
-                    ssl=False,
                 ) as response:
                     if response.status >= 400:
                         raise ClientError(f"redirect check {response.status} {response.reason}")
